@@ -96,6 +96,10 @@ fn config_path() -> PathBuf {
     crate::app_dir().join("config.json")
 }
 
+fn config_mtime() -> Option<std::time::SystemTime> {
+    std::fs::metadata(config_path()).and_then(|m| m.modified()).ok()
+}
+
 fn load_config() -> Config {
     let path = config_path();
     let Ok(text) = std::fs::read_to_string(&path) else { return Config::default() };
@@ -167,6 +171,10 @@ pub struct App {
     tab: Option<String>,
     /// (old name, edited name) while renaming a folder tab
     renaming_folder: Option<(String, String)>,
+    /// board file's modified time when we last read/wrote it
+    disk_stamp: Option<std::time::SystemTime>,
+    /// files of sounds deleted in this window (don't re-adopt them)
+    deleted_files: std::collections::HashSet<String>,
     // ---- online (MyInstants)
     view_online: bool,
     online: online::Online,
@@ -236,6 +244,8 @@ impl App {
             show_voice: std::env::args().any(|a| a == "--voice"),
             tab: None,
             renaming_folder: None,
+            disk_stamp: config_mtime(),
+            deleted_files: Default::default(),
             view_online: std::env::args().any(|a| a == "--online"),
             online: online::Online::new(cc.egui_ctx.clone()),
             feed: Feed::Trending,
@@ -329,11 +339,53 @@ impl App {
     }
 
     fn save(&mut self) {
+        // another MoneyBoard (e.g. an older exe) may have written the board since
+        // we last looked: merge its sounds in first instead of overwriting them
+        self.adopt_external();
         self.cfg.pads = self.pads.iter().map(|p| p.cfg.clone()).collect();
         if let Ok(s) = serde_json::to_string_pretty(&self.cfg) {
             let _ = std::fs::write(config_path(), s);
         }
+        self.disk_stamp = config_mtime();
         self.dirty = false;
+    }
+
+    /// If the board file changed under us, add any sounds it has that we don't.
+    fn adopt_external(&mut self) {
+        let stamp = config_mtime();
+        if stamp.is_none() || stamp == self.disk_stamp {
+            return;
+        }
+        self.disk_stamp = stamp;
+        let disk = load_config();
+        let key = |f: &str| f.to_lowercase();
+        let have: std::collections::HashSet<String> = self.pads.iter().map(|p| key(&p.cfg.file)).collect();
+        let mut added = 0;
+        for mut c in disk.pads {
+            if have.contains(&key(&c.file)) || self.deleted_files.contains(&key(&c.file)) {
+                continue;
+            }
+            if self.pads.iter().any(|p| p.cfg.id == c.id) {
+                c.id = self.cfg.next_id;
+                self.cfg.next_id += 1;
+            }
+            self.cfg.next_id = self.cfg.next_id.max(c.id + 1);
+            let raw = audio::decode_file(Path::new(&c.file)).ok().map(Arc::new);
+            let mut pad = Pad { err: raw.is_none(), cfg: c, raw, data: None };
+            pad.rerender();
+            self.pads.push(pad);
+            added += 1;
+        }
+        for f in disk.folders {
+            if !self.cfg.folders.contains(&f) {
+                self.cfg.folders.push(f);
+            }
+        }
+        if added > 0 {
+            self.sync_hotkeys();
+            self.dirty = true;
+            self.toast(format!("Picked up {added} sound(s) saved by another MoneyBoard window"));
+        }
     }
 
     fn toast(&mut self, s: impl Into<String>) {
@@ -1453,6 +1505,7 @@ impl App {
         }
         if delete {
             self.shared.stop_tag(id);
+            self.deleted_files.insert(self.pads[idx].cfg.file.to_lowercase());
             self.pads.remove(idx);
             self.selected = None;
             self.sync_hotkeys();
@@ -1925,6 +1978,7 @@ impl App {
         if self.last_hook_check.elapsed().as_secs() >= 3 {
             self.last_hook_check = Instant::now();
             self.hooked = install::hooked_mic();
+            self.adopt_external();
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         for f in dropped {
