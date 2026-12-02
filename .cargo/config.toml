@@ -1,0 +1,8 @@
+[env]
+WHISPER_DONT_GENERATE_BINDINGS = "1"
+CMAKE_GENERATOR = "Ninja"
+
+# Link the C/C++ runtime statically so the exe and hook run on PCs without
+# the Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

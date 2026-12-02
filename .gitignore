@@ -1,0 +1,7 @@
+/target/
+*.exe
+*.dll
+*.pdb
+*.log
+moneyboard_diagnostics.txt
+.claude/
