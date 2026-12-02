@@ -1,5 +1,7 @@
 # 💸 MoneyBoard
 
+**[⬇ Download MoneyBoard.exe](https://github.com/Moneyguy008/MoneyBoard/releases/latest/download/MoneyBoard.exe)** (Windows 10/11, single file)
+
 A Windows soundboard that plugs straight into your **real microphone**, so every app and game that uses your mic hears your sounds. You don't need a virtual audio cable or any setup in other apps.
 
 It also keeps the **last 30 seconds** of audio. Hit a hotkey and the clip opens with a **word-by-word transcript**, so you can click exactly what someone said and drop it onto the board. You get the classic "replay their own voice back at them" bit in about five seconds.
